@@ -1,0 +1,17 @@
+name: 'Deploy: Production'
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'flows/production/*.json' ]   # flow files only: the empty folder's .gitkeep must not start a deploy
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      target_project_id: ${{ vars.PRODUCTION_PROJECT_ID }}
+      target_key: production
+      environment_name: ''
+    secrets:
+      target_management_key: ${{ secrets.PRODUCTION_MANAGEMENT_KEY || secrets.MANAGEMENT_KEY }}

@@ -1,0 +1,42 @@
+name: 'Promote: Staging → Production'
+
+# Run from the Actions tab. Opens a PR that copies the listed flows into
+# flows/production/. Merging it deploys them. A flow you list that no longer exists in
+# the source is deleted (only flows you list by name).
+
+on:
+  workflow_dispatch:
+    inputs:
+      flows:
+        description: "Flow IDs, comma separated (e.g. sign-up-or-in, step-up), or 'all' (never deletes)"
+        required: true
+      include_subflows:
+        description: 'Include subflows: also promote every subflow the listed flows call, and the subflows those call. Untick to promote only the flows you listed (they keep using the subflows already in the target).'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  promote:
+    uses: ./.github/workflows/_promote.yml
+    with:
+      source_dir: flows/staging
+      target_key: production
+      target_label: Production
+      flows: ${{ inputs.flows }}
+      include_subflows: ${{ inputs.include_subflows }}
+
+  # PRs opened with the built-in token don't trigger pull_request workflows,
+  # so the check is run from here and posted on the PR.
+  check:
+    needs: promote
+    if: ${{ needs.promote.outputs.pr_head_sha != '' }}
+    uses: ./.github/workflows/flows-check.yml
+    with:
+      target: production
+      sha: ${{ needs.promote.outputs.pr_head_sha }}
+    secrets: inherit

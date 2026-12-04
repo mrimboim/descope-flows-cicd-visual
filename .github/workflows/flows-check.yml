@@ -1,0 +1,71 @@
+name: 'Flows check'
+
+# Checks every flow in flows/<target>/ against that environment without writing
+# anything, and posts the commit status "Flows check: <target>" on the PR:
+#  - every connector and role the flows use exists in the target, by name
+#  - every subflow they call exists in the target or in the folder
+#  - no deleted flow is still called by another flow
+# Require that status in main's branch protection.
+
+on:
+  pull_request:
+    paths: [ 'flows/**' ]
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      sha:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+  statuses: write
+
+jobs:
+  check:
+    name: 'Check flows/${{ matrix.target }}'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(inputs.target && format('["{0}"]', inputs.target) || '["staging","production"]') }}
+    env:
+      SHA: ${{ inputs.sha || github.event.pull_request.head.sha }}
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.event.pull_request.head.sha }}
+          fetch-depth: 0
+
+      - name: Does this change flows/${{ matrix.target }}?
+        id: changed
+        run: |
+          BASE=$(git merge-base "origin/${{ github.event.repository.default_branch }}" HEAD)
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          if git diff --quiet "$BASE" HEAD -- "flows/$TARGET"; then
+            echo "No changes under flows/$TARGET."
+          else
+            echo "yes=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check flows against ${{ matrix.target }}
+        id: check
+        if: steps.changed.outputs.yes == 'true'
+        env:
+          DESCOPE_BASE_URL: ${{ vars.DESCOPE_BASE_URL || 'https://api.descope.com' }}
+          DESCOPE_MANAGEMENT_KEY: ${{ matrix.target == 'production' && (secrets.PRODUCTION_MANAGEMENT_KEY || secrets.MANAGEMENT_KEY) || (secrets.STAGING_MANAGEMENT_KEY || secrets.MANAGEMENT_KEY) }}
+          PROJECT_ID: ${{ matrix.target == 'production' && vars.PRODUCTION_PROJECT_ID || vars.STAGING_PROJECT_ID }}
+        run: python3 scripts/flows.py check --project "$PROJECT_ID" --name "${{ matrix.target == 'production' && 'Production' || 'Staging' }}" --dir "flows/$TARGET" --base "${{ steps.changed.outputs.base }}"
+
+      - name: Post status on the PR
+        if: always() && steps.changed.outputs.yes == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OUTCOME: ${{ steps.check.outcome }}
+        run: |
+          if [ "$OUTCOME" = success ]; then S=success; D="All flows can be imported"; else S=failure; D="Some flows can't be imported; open Details"; fi
+          gh api "repos/${{ github.repository }}/statuses/$SHA" -f state=$S -f context="Flows check: $TARGET" \
+            -f description="$D" -f target_url="${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" >/dev/null

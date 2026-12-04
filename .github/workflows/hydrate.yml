@@ -1,0 +1,49 @@
+name: 'Hydrate: pull live flows into git'
+
+# One-time setup (or re-sync): copies the flows that are live in Staging or
+# Production into flows/<env>/ and opens a PR, so git starts out matching each
+# environment. Nothing in Descope changes. Merging the PR runs the deploy, which
+# re-imports the same flows into the same project (no change).
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Which environment to pull from'
+        type: choice
+        options: [ staging, production ]
+        required: true
+      flows:
+        description: "Flow IDs to manage, comma separated, or 'all' for every flow in the project"
+        required: true
+        default: 'all'
+
+permissions:
+  contents: write
+  pull-requests: write
+  statuses: write
+
+jobs:
+  hydrate:
+    uses: ./.github/workflows/_promote.yml
+    with:
+      source_project_id: ${{ inputs.environment == 'production' && vars.PRODUCTION_PROJECT_ID || vars.STAGING_PROJECT_ID }}
+      source_label: ${{ inputs.environment == 'production' && 'Production' || 'Staging' }}
+      target_key: ${{ inputs.environment }}
+      target_label: ${{ inputs.environment == 'production' && 'Production' || 'Staging' }}
+      flows: ${{ inputs.flows }}
+      include_subflows: true
+      allow_missing_subflows: true
+      title: ${{ format('Hydrate flows/{0} from live', inputs.environment) }}
+      visual_diff: false   # every flow is new to git here; there is nothing to compare with
+    secrets:
+      source_management_key: ${{ inputs.environment == 'production' && (secrets.PRODUCTION_MANAGEMENT_KEY || secrets.MANAGEMENT_KEY) || (secrets.STAGING_MANAGEMENT_KEY || secrets.MANAGEMENT_KEY) }}
+
+  check:
+    needs: hydrate
+    if: ${{ needs.hydrate.outputs.pr_head_sha != '' }}
+    uses: ./.github/workflows/flows-check.yml
+    with:
+      target: ${{ inputs.environment }}
+      sha: ${{ needs.hydrate.outputs.pr_head_sha }}
+    secrets: inherit

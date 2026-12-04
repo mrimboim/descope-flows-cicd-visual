@@ -1,0 +1,131 @@
+name: '[Reusable] Promote flows (open PR)'
+
+# Copies the chosen flows (and, by default, every subflow they call, recursively)
+# into flows/<target_key>/ and opens a pull request. Nothing is imported here;
+# merging the PR runs the deploy.
+
+on:
+  workflow_call:
+    inputs:
+      source_project_id:
+        description: 'Export from this Descope project (Dev -> Staging)'
+        type: string
+        default: ''
+      source_dir:
+        description: 'Or copy from this folder in git (Staging -> Production)'
+        type: string
+        default: ''
+      source_label:
+        description: 'Environment name of the source project, shown in messages (e.g. Dev)'
+        type: string
+        default: ''
+      target_key:
+        description: 'staging or production'
+        type: string
+        required: true
+      target_label:
+        type: string
+        required: true
+      flows:
+        type: string
+        required: true
+      include_subflows:
+        type: boolean
+        default: true
+      allow_missing_subflows:
+        description: 'Hydrate only: report calls to subflows that do not exist instead of failing'
+        type: boolean
+        default: false
+      title:
+        description: 'PR title and commit message prefix'
+        type: string
+        default: ''
+      visual_diff:
+        description: 'Add a "What changed" section to the PR: a Before / After table, diagrams and screen pictures'
+        type: boolean
+        default: true
+    secrets:
+      source_management_key:
+        required: false
+    outputs:
+      pr_head_sha:
+        value: ${{ jobs.promote.outputs.pr_head_sha }}
+
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    outputs:
+      pr_head_sha: ${{ steps.pr.outputs.sha }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Copy flows into flows/${{ inputs.target_key }}
+        env:
+          DESCOPE_MANAGEMENT_KEY: ${{ secrets.source_management_key }}
+          DESCOPE_BASE_URL: ${{ vars.DESCOPE_BASE_URL || 'https://api.descope.com' }}
+          FLOWS: ${{ inputs.flows }}
+          SRC_PROJECT: ${{ inputs.source_project_id }}
+          SRC_DIR: ${{ inputs.source_dir }}
+          SRC_LABEL: ${{ inputs.source_label }}
+          SUBFLOWS: ${{ inputs.include_subflows && '--include-subflows' || '--no-include-subflows' }}
+          MISSING: ${{ inputs.allow_missing_subflows && '--allow-missing-subflows' || '' }}
+        run: |
+          if [ -n "$SRC_DIR" ]; then SRC=(--source-dir "$SRC_DIR"); else SRC=(--source-project "$SRC_PROJECT" --source-name "$SRC_LABEL"); fi
+          python3 scripts/flows.py stage "${SRC[@]}" --dir "flows/${{ inputs.target_key }}" \
+            --flows "$FLOWS" $SUBFLOWS $MISSING --out "$RUNNER_TEMP/body.md"
+
+      # Everything below this line up to "Open pull request" only adds text and pictures to the
+      # PR description. It never changes flows/, the check or the deploy, and a failure here is
+      # ignored: the PR is still opened, just without the section.
+      - name: Set up Node (screen pictures)
+        if: ${{ inputs.visual_diff }}
+        continue-on-error: true
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: tools/flow-diff/package-lock.json
+
+      - name: Describe what changed (table, diagrams, screens)
+        if: ${{ inputs.visual_diff }}
+        continue-on-error: true
+        env:
+          DESCOPE_BASE_URL: ${{ vars.DESCOPE_BASE_URL || 'https://api.descope.com' }}
+          TARGET_PROJECT_ID: ${{ inputs.target_key == 'production' && vars.PRODUCTION_PROJECT_ID || vars.STAGING_PROJECT_ID }}
+          TARGET_KEY: ${{ inputs.target_key }}
+        run: |
+          (cd tools/flow-diff && npm ci --no-audit --no-fund >/dev/null) || echo "::warning::Screen pictures are unavailable (npm ci failed)"
+          bash tools/flow-diff/pr_section.sh "flows/$TARGET_KEY" "$RUNNER_TEMP/body.md"
+
+      - name: Open pull request
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ inputs.target_key }}
+          LABEL: ${{ inputs.target_label }}
+          FLOWS: ${{ inputs.flows }}
+          TITLE: ${{ inputs.title || format('Promote to {0}', inputs.target_label) }}
+        run: |
+          if [ -z "$(git status --porcelain -- "flows/$TARGET")" ]; then
+            echo "Nothing changed: flows/$TARGET already matches the source for these flows." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          BRANCH="flows/$TARGET-${{ github.run_id }}"
+          {
+            cat "$RUNNER_TEMP/body.md"
+            echo ""
+            echo "On merge, **Deploy: $LABEL** imports every flow in \`flows/$TARGET/\` (subflows first)"
+            echo "and deletes the flows removed here. The **Flows check: $TARGET** status below must be green."
+            echo ""
+            echo "_Started by @${{ github.actor }} · [run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})_"
+          } > "$RUNNER_TEMP/pr.md"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -b "$BRANCH"
+          git add -A "flows/$TARGET"
+          git commit -q -m "$TITLE: $FLOWS"
+          git push -q origin "$BRANCH"
+          URL=$(gh pr create --base "${{ github.event.repository.default_branch }}" --head "$BRANCH" \
+                --title "$TITLE: $FLOWS" --body-file "$RUNNER_TEMP/pr.md" --assignee "${{ github.actor }}")
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "Opened $URL" | tee -a "$GITHUB_STEP_SUMMARY"

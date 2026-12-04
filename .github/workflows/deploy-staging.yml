@@ -1,0 +1,17 @@
+name: 'Deploy: Staging'
+
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'flows/staging/*.json' ]   # flow files only: the empty folder's .gitkeep must not start a deploy
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    uses: ./.github/workflows/_deploy.yml
+    with:
+      target_project_id: ${{ vars.STAGING_PROJECT_ID }}
+      target_key: staging
+      environment_name: ''
+    secrets:
+      target_management_key: ${{ secrets.STAGING_MANAGEMENT_KEY || secrets.MANAGEMENT_KEY }}

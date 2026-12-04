@@ -1,0 +1,42 @@
+name: '[Reusable] Deploy flows'
+
+# Checks, then imports every flow in flows/<target_key>/ (subflows first) and
+# deletes the flows whose files this push removed. If any check fails nothing is
+# written. Importing the whole folder each time keeps the target matching git and
+# retries anything an earlier failed deploy missed.
+
+on:
+  workflow_call:
+    inputs:
+      target_project_id:
+        type: string
+        required: true
+      target_key:
+        type: string
+        required: true
+      environment_name:
+        description: 'Optional GitHub Environment (e.g. with required reviewers)'
+        type: string
+        default: ''
+    secrets:
+      target_management_key:
+        required: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment_name }}
+    concurrency:
+      group: deploy-flows-${{ inputs.target_key }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Check and deploy flows/${{ inputs.target_key }}
+        env:
+          DESCOPE_MANAGEMENT_KEY: ${{ secrets.target_management_key }}
+          DESCOPE_BASE_URL: ${{ vars.DESCOPE_BASE_URL || 'https://api.descope.com' }}
+        run: |
+          python3 scripts/flows.py deploy --project "${{ inputs.target_project_id }}" --name "${{ inputs.target_key == 'production' && 'Production' || 'Staging' }}" \
+            --dir "flows/${{ inputs.target_key }}" --base "${{ github.event.before }}"
