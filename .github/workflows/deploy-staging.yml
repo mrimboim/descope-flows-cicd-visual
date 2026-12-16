@@ -10,7 +10,7 @@ jobs:
   deploy:
     uses: ./.github/workflows/_deploy.yml
     with:
-      target_project_id: ${{ vars.STAGING_PROJECT_ID }}
+      target_project_id: ${{ vars.STAGING_PROJECT_ID || 'unset:STAGING_PROJECT_ID' }}
       target_key: staging
       environment_name: ''
     secrets:

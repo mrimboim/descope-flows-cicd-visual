@@ -10,7 +10,7 @@ jobs:
   deploy:
     uses: ./.github/workflows/_deploy.yml
     with:
-      target_project_id: ${{ vars.PRODUCTION_PROJECT_ID }}
+      target_project_id: ${{ vars.PRODUCTION_PROJECT_ID || 'unset:PRODUCTION_PROJECT_ID' }}
       target_key: production
       environment_name: ''
     secrets:

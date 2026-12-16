@@ -92,8 +92,9 @@ written and the run says why.
   Staging before promoting to Production.
 - **A "Flows check" run may show as waiting or failed with no jobs** on PRs the pipeline
   opens. Ignore it. The result that counts is the status **Flows check: staging / production**.
-- **If your organization requires actions pinned to a commit SHA**, pin the `uses:` lines in
-  `_promote.yml`, `_deploy.yml` and `flows-check.yml`.
+- **The GitHub actions used are pinned to commit SHAs** (`actions/checkout` and
+  `actions/setup-node`, v4.4.0), so the pipeline passes in organizations that require it.
+- **A missing project ID variable stops the run** with a message naming the variable.
 - **Optional approval gate for Production:** create a `production` Environment with required
   reviewers and set `environment_name: production` in `deploy-production.yml`.
 

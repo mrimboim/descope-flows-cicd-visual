@@ -57,7 +57,7 @@ jobs:
     outputs:
       pr_head_sha: ${{ steps.pr.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Copy flows into flows/${{ inputs.target_key }}
         env:
@@ -80,7 +80,7 @@ jobs:
       - name: Set up Node (screen pictures)
         if: ${{ inputs.visual_diff }}
         continue-on-error: true
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 20
           cache: npm
@@ -91,7 +91,7 @@ jobs:
         continue-on-error: true
         env:
           DESCOPE_BASE_URL: ${{ vars.DESCOPE_BASE_URL || 'https://api.descope.com' }}
-          TARGET_PROJECT_ID: ${{ inputs.target_key == 'production' && vars.PRODUCTION_PROJECT_ID || vars.STAGING_PROJECT_ID }}
+          TARGET_PROJECT_ID: ${{ inputs.target_key == 'production' && (vars.PRODUCTION_PROJECT_ID || 'unset') || vars.STAGING_PROJECT_ID }}
           TARGET_KEY: ${{ inputs.target_key }}
         run: |
           (cd tools/flow-diff && npm ci --no-audit --no-fund >/dev/null) || echo "::warning::Screen pictures are unavailable (npm ci failed)"

@@ -27,7 +27,9 @@ jobs:
   hydrate:
     uses: ./.github/workflows/_promote.yml
     with:
-      source_project_id: ${{ inputs.environment == 'production' && vars.PRODUCTION_PROJECT_ID || vars.STAGING_PROJECT_ID }}
+      # A missing variable must stop the run. Without the 'unset:' value a missing
+      # PRODUCTION_PROJECT_ID would quietly pull Staging's flows into flows/production/.
+      source_project_id: ${{ inputs.environment == 'production' && (vars.PRODUCTION_PROJECT_ID || 'unset:PRODUCTION_PROJECT_ID') || (vars.STAGING_PROJECT_ID || 'unset:STAGING_PROJECT_ID') }}
       source_label: ${{ inputs.environment == 'production' && 'Production' || 'Staging' }}
       target_key: ${{ inputs.environment }}
       target_label: ${{ inputs.environment == 'production' && 'Production' || 'Staging' }}

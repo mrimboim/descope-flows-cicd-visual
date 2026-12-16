@@ -35,7 +35,7 @@ jobs:
       SHA: ${{ inputs.sha || github.event.pull_request.head.sha }}
       TARGET: ${{ matrix.target }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ inputs.sha || github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -57,7 +57,9 @@ jobs:
         env:
           DESCOPE_BASE_URL: ${{ vars.DESCOPE_BASE_URL || 'https://api.descope.com' }}
           DESCOPE_MANAGEMENT_KEY: ${{ matrix.target == 'production' && (secrets.PRODUCTION_MANAGEMENT_KEY || secrets.MANAGEMENT_KEY) || (secrets.STAGING_MANAGEMENT_KEY || secrets.MANAGEMENT_KEY) }}
-          PROJECT_ID: ${{ matrix.target == 'production' && vars.PRODUCTION_PROJECT_ID || vars.STAGING_PROJECT_ID }}
+          # A missing variable must stop the run. Without the 'unset:' value a missing
+          # PRODUCTION_PROJECT_ID would quietly fall through to the Staging project.
+          PROJECT_ID: ${{ matrix.target == 'production' && (vars.PRODUCTION_PROJECT_ID || 'unset:PRODUCTION_PROJECT_ID') || (vars.STAGING_PROJECT_ID || 'unset:STAGING_PROJECT_ID') }}
         run: python3 scripts/flows.py check --project "$PROJECT_ID" --name "${{ matrix.target == 'production' && 'Production' || 'Staging' }}" --dir "flows/$TARGET" --base "${{ steps.changed.outputs.base }}"
 
       - name: Post status on the PR

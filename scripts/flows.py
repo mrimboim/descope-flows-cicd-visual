@@ -36,6 +36,7 @@ BASE_URL = os.environ.get("DESCOPE_BASE_URL", "https://api.descope.com").rstrip(
 # --------------------------------------------------------------------------- API
 class Api:
     def __init__(self, project):
+        need_project(project)
         key = os.environ.get("DESCOPE_MANAGEMENT_KEY")
         if not key:
             fail("DESCOPE_MANAGEMENT_KEY is not set")
@@ -81,6 +82,22 @@ class Api:
 
 
 # --------------------------------------------------------------------------- helpers
+VARIABLES_PAGE = "Settings → Secrets and variables → Actions → Variables"
+
+
+def need_project(project):
+    """Stop when a project ID is missing, instead of calling Descope with the wrong one.
+
+    The workflows pass 'unset:<VARIABLE>' when a repository variable is empty.
+    """
+    project = (project or "").strip()
+    if project.startswith("unset:"):
+        fail(f"The repository variable {project[6:]} is not set. Add it under {VARIABLES_PAGE}.")
+    if not project:
+        fail("No project ID was given. Set DEV_PROJECT_ID, STAGING_PROJECT_ID and "
+             f"PRODUCTION_PROJECT_ID under {VARIABLES_PAGE}.")
+
+
 def fail(msg, code=1):
     for line in msg.splitlines() or [msg]:
         print(f"::error::{line}")
@@ -177,7 +194,7 @@ def removed_since(d, base):
 def cmd_stage(a):
     dest = a.dir.rstrip("/")
     os.makedirs(dest, exist_ok=True)
-    if a.source_project:
+    if a.source_project is not None:
         api = Api(a.source_project)
         src_name = (f"{a.source_name} (project `{a.source_project}`)" if a.source_name
                     else f"project `{a.source_project}`")

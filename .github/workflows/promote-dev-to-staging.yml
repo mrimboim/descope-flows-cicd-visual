@@ -24,7 +24,7 @@ jobs:
   promote:
     uses: ./.github/workflows/_promote.yml
     with:
-      source_project_id: ${{ vars.DEV_PROJECT_ID }}
+      source_project_id: ${{ vars.DEV_PROJECT_ID || 'unset:DEV_PROJECT_ID' }}
       source_label: Dev
       target_key: staging
       target_label: Staging
